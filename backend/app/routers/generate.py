@@ -1,0 +1,107 @@
+"""Image generation routes."""
+
+import uuid
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, Header
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
+from app.database import get_db
+from app.models import Generation, User
+from app.schemas import (
+    GenerationRequest,
+    GenerationCreatedResponse,
+    GenerationStatusResponse,
+    GenerationResponse,
+)
+from app.tasks import generate_image_task
+
+router = APIRouter()
+
+
+async def get_current_user(
+    x_user_id: str = Header(..., description="User ID from Clerk"),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Get or create user from Clerk user ID header."""
+    # Try to find existing user
+    result = await db.execute(select(User).where(User.clerk_id == x_user_id))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        # Auto-create user (in production, use Clerk webhook)
+        user = User(
+            id=uuid.uuid4(),
+            clerk_id=x_user_id,
+            email=f"{x_user_id[:8]}@placeholder.com",
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+    return user
+
+
+@router.post("/generate", response_model=GenerationCreatedResponse)
+async def create_generation(
+    request: GenerationRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Submit a new image generation job."""
+    generation_id = uuid.uuid4()
+
+    # Create generation record
+    gen = Generation(
+        id=generation_id,
+        user_id=user.id,
+        prompt=request.prompt,
+        negative_prompt=request.negative_prompt,
+        model=request.model,
+        width=request.width,
+        height=request.height,
+        steps=request.steps,
+        guidance_scale=request.guidance_scale,
+        status="pending",
+    )
+    db.add(gen)
+    await db.commit()
+
+    # Queue async task
+    generate_image_task.delay(
+        str(generation_id),
+        request.prompt,
+        model=request.model,
+        width=request.width,
+        height=request.height,
+        steps=request.steps,
+        guidance_scale=request.guidance_scale,
+        negative_prompt=request.negative_prompt,
+    )
+
+    return GenerationCreatedResponse(
+        job_id=generation_id,
+        status="pending",
+    )
+
+
+@router.get("/generate/{generation_id}", response_model=GenerationStatusResponse)
+async def get_generation_status(
+    generation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Check the status of a generation job."""
+    gen = await db.get(Generation, generation_id)
+
+    if not gen or gen.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Generation not found")
+
+    return GenerationStatusResponse(
+        id=gen.id,
+        status=gen.status,
+        image_url=gen.image_url,
+        error_message=gen.error_message,
+        created_at=gen.created_at,
+        completed_at=gen.completed_at,
+    )
