@@ -16,13 +16,38 @@ AsyncSessionLocal = async_sessionmaker(sync_engine, class_=AsyncSession, expire_
 
 
 def _run(coro):
-    """Run an async coroutine in the Celery worker context."""
+    """Run an async coroutine safely in the Celery worker context.
+
+    Handles three cases:
+    1. No event loop exists -> asyncio.run()
+    2. Event loop exists but is not running -> loop.run_until_complete()
+    3. Event loop is already running -> create a new loop in a thread
+
+    The "Future attached to a different loop" error happens when code
+    uses asyncio.run() (which creates a new loop) while another loop
+    already exists in the current thread (common inside Celery workers).
+    """
     try:
-        return asyncio.run(coro)
+        loop = asyncio.get_running_loop()
     except RuntimeError:
-        # Fallback for nested loops (though unlikely in current setup)
-        loop = asyncio.get_event_loop()
-        return loop.run_until_complete(coro)
+        # No running loop — safe to create one
+        try:
+            return asyncio.run(coro)
+        except RuntimeError:
+            # Edge case: closed loop exists in this thread
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                return loop.run_until_complete(coro)
+            finally:
+                loop.close()
+    else:
+        # A loop is already running — create a new one in isolation
+        new_loop = asyncio.new_event_loop()
+        try:
+            return new_loop.run_until_complete(coro)
+        finally:
+            new_loop.close()
 
 
 @celery_app.task(bind=True, name="generate_image_task", max_retries=2)
@@ -85,11 +110,11 @@ def generate_image_task(self, generation_id: str, prompt: str, **kwargs):
                             await session.commit()
                     except Exception:
                         pass
-                
+
                 # Retry on transient errors
                 if self.request.retries < self.max_retries:
                     raise self.retry(exc=e, countdown=10)
- 
+
                 return {"status": "failed", "error": str(e)}
 
     return _run(_execute())
