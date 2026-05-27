@@ -1,5 +1,6 @@
+"use client";
+
 import Link from "next/link";
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
 
 export default function Home() {
   return (
@@ -15,30 +16,18 @@ export default function Home() {
           <span className="font-extrabold bg-gradient-to-r from-slate-100 to-slate-300 bg-clip-text text-transparent">PixelForge</span>
         </Link>
         <div className="flex items-center gap-6">
-          <SignedIn>
-            <Link
-              href="/generate"
-              className="text-sm font-semibold text-slate-300 hover:text-white hover:underline underline-offset-4 transition-all"
-            >
-              Generate
-            </Link>
-            <Link
-              href="/gallery"
-              className="text-sm font-semibold text-slate-300 hover:text-white hover:underline underline-offset-4 transition-all"
-            >
-              Gallery
-            </Link>
-            <div className="border-l border-slate-800 h-5 pl-2">
-              <UserButton appearance={{ elements: { avatarBox: "h-9 w-9 border border-slate-700/80 shadow-md" } }} />
-            </div>
-          </SignedIn>
-          <SignedOut>
-            <SignInButton mode="modal">
-              <button className="bg-brand-600 hover:bg-brand-500 shadow-lg hover:shadow-brand-500/20 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all hover:scale-105 active:scale-95">
-                Sign In
-              </button>
-            </SignInButton>
-          </SignedOut>
+          <Link
+            href="/generate"
+            className="text-sm font-semibold text-slate-300 hover:text-white hover:underline underline-offset-4 transition-all"
+          >
+            Generate
+          </Link>
+          <Link
+            href="/gallery"
+            className="text-sm font-semibold text-slate-300 hover:text-white hover:underline underline-offset-4 transition-all"
+          >
+            Gallery
+          </Link>
         </div>
       </nav>
 
@@ -56,21 +45,12 @@ export default function Home() {
           </p>
           
           <div className="flex items-center justify-center gap-4">
-            <SignedIn>
-              <Link
-                href="/generate"
-                className="bg-brand-600 hover:bg-brand-500 shadow-xl hover:shadow-brand-500/20 text-white px-10 py-4 rounded-2xl text-lg font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2"
-              >
-                Start Generating <span className="text-xl">→</span>
-              </Link>
-            </SignedIn>
-            <SignedOut>
-              <SignInButton mode="modal">
-                <button className="bg-brand-600 hover:bg-brand-500 shadow-xl hover:shadow-brand-500/20 text-white px-10 py-4 rounded-2xl text-lg font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2">
-                  Get Started Free <span className="text-xl">→</span>
-                </button>
-              </SignInButton>
-            </SignedOut>
+            <Link
+              href="/generate"
+              className="bg-brand-600 hover:bg-brand-500 shadow-xl hover:shadow-brand-500/20 text-white px-10 py-4 rounded-2xl text-lg font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2"
+            >
+              Start Generating <span className="text-xl">→</span>
+            </Link>
           </div>
 
           {/* Feature cards */}
@@ -108,7 +88,7 @@ export default function Home() {
 
       {/* Footer */}
       <footer className="py-6 border-t border-slate-900 px-6 text-center text-xs text-slate-600">
-        © {new Date().getFullYear()} PixelForge. Driven by Google DeepMind guidelines.
+        © {new Date().getFullYear()} PixelForge. Built with FastAPI & Next.js.
       </footer>
     </div>
   );

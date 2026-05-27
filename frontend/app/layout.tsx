@@ -1,4 +1,3 @@
-import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { QueueProvider } from "@/components/QueueContext";
 import { ToastProvider } from "@/components/Toast";
@@ -15,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <ClerkProvider>
+    <ClerkProviderWrapper>
       <html lang="en">
         <body className="antialiased min-h-screen text-slate-100 selection:bg-brand-500 selection:text-white">
           <ToastProvider>
@@ -25,7 +24,20 @@ export default function RootLayout({
           </ToastProvider>
         </body>
       </html>
-    </ClerkProvider>
+    </ClerkProviderWrapper>
   );
 }
 
+// Wrapper that conditionally applies ClerkProvider
+function ClerkProviderWrapper({ children }: { children: React.ReactNode }) {
+  const pk = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+  const sk = process.env.CLERK_SECRET_KEY;
+  
+  if (pk && sk && !pk.includes("placeholder") && !sk.includes("placeholder")) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ClerkProvider } = require("@clerk/nextjs");
+    return <ClerkProvider publishableKey={pk}>{children}</ClerkProvider>;
+  }
+  
+  return <>{children}</>;
+}

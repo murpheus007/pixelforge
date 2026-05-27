@@ -1,11 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import ImageCard from "@/components/ImageCard";
-import { Search, Image as ImageIcon, Sparkles, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Sparkles, ChevronLeft, ChevronRight } from "lucide-react";
 
 interface Generation {
   id: string;
@@ -20,20 +19,22 @@ interface Generation {
   error_message: string;
 }
 
+const ANON_USER_ID = "anon-dev-user";
+
 export default function GalleryPage() {
-  const { user } = useUser();
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
+  const userId = ANON_USER_ID;
+
   const fetchPage = useCallback(
     async (p: number) => {
-      if (!user?.id) return;
       setLoading(true);
       try {
-        const data = await api.getGallery(p, user.id);
+        const data = await api.getGallery(p, userId);
         setGenerations(data.items);
         setHasMore(data.has_more);
       } catch {
@@ -42,7 +43,7 @@ export default function GalleryPage() {
         setLoading(false);
       }
     },
-    [user?.id]
+    [userId]
   );
 
   useEffect(() => {
@@ -50,12 +51,10 @@ export default function GalleryPage() {
   }, [page, fetchPage]);
 
   const handleDelete = async (id: string) => {
-    if (!user?.id) return;
-    await api.deleteGeneration(id, user.id);
+    await api.deleteGeneration(id, userId);
     fetchPage(page);
   };
 
-  // Local search filtering
   const filteredGenerations = generations.filter((gen) =>
     gen.prompt.toLowerCase().includes(searchQuery.toLowerCase())
   );

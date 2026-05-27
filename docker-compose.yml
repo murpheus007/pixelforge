@@ -73,7 +73,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://pixelforge:pixelforge_secret@postgres:5432/pixelforge
       REDIS_URL: redis://redis:6379/0
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
       MINIO_ENDPOINT: minio:9000
@@ -92,20 +92,18 @@ services:
         condition: service_started
     volumes:
       - ./backend:/app
-    command: >
-      sh -c "cd /app && python -m alembic upgrade head 2>/dev/null || true &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   # ── Celery Worker ──────────────────────────────────────
-  worker:
+  celery:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: pixelforge-worker
+    container_name: pixelforge-celery
     environment:
       DATABASE_URL: postgresql+asyncpg://pixelforge:pixelforge_secret@postgres:5432/pixelforge
       REDIS_URL: redis://redis:6379/0
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
       MINIO_ENDPOINT: minio:9000
@@ -134,7 +132,7 @@ services:
       - "3001:3000"
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000
-      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-}
       CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
     depends_on:
       - backend

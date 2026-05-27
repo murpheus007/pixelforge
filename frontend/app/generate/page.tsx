@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import GenerationForm from "@/components/GenerationForm";
@@ -20,36 +19,31 @@ interface Generation {
   error_message: string;
 }
 
+// Safe user ID — uses a default anonymous ID when Clerk is not configured
+const ANON_USER_ID = "anon-dev-user";
+
 export default function GeneratePage() {
-  const { user } = useUser();
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Expose user ID to local storage so queue background worker has access
-  useEffect(() => {
-    if (user?.id) {
-      localStorage.setItem("pixelforge_userId", user.id);
-    }
-  }, [user]);
+  const userId = ANON_USER_ID;
 
   const fetchRecent = useCallback(async () => {
-    if (!user?.id) return;
     try {
-      const data = await api.getGallery(1, user.id);
+      const data = await api.getGallery(1, userId);
       setGenerations(data.items.slice(0, 6));
     } catch {
       // User might not have generations yet
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
     fetchRecent();
   }, [fetchRecent]);
 
   const handleGenerationCreated = () => {
-    // Rely on Context Queue, but trigger a soft-refresh on history list
     setTimeout(() => {
       fetchRecent();
     }, 1000);
@@ -89,7 +83,7 @@ export default function GeneratePage() {
           </div>
 
           <GenerationForm
-            userId={user?.id || ""}
+            userId={userId}
             onCreated={handleGenerationCreated}
           />
         </div>
@@ -102,7 +96,6 @@ export default function GeneratePage() {
               <p className="text-xs text-slate-400">Interact with compiled graphics dynamically in a premium environment.</p>
             </div>
 
-            {/* Showcase latest generated items or standard beautiful ambient spot */}
             {generations.length > 0 && generations[0].image_url ? (
               <div className="my-6 relative rounded-2xl overflow-hidden border border-slate-800 aspect-video flex items-center justify-center bg-slate-950 group">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -111,13 +104,13 @@ export default function GeneratePage() {
                   alt={generations[0].prompt}
                   className="max-h-[350px] w-auto h-full object-contain relative z-10 transition-transform duration-500 group-hover:scale-102"
                 />
-                <div 
-                  className="absolute inset-0 opacity-20 blur-3xl scale-110" 
-                  style={{ 
-                    backgroundImage: `url(${generations[0].image_url})`, 
-                    backgroundPosition: "center", 
-                    backgroundSize: "cover" 
-                  }} 
+                <div
+                  className="absolute inset-0 opacity-20 blur-3xl scale-110"
+                  style={{
+                    backgroundImage: `url(${generations[0].image_url})`,
+                    backgroundPosition: "center",
+                    backgroundSize: "cover"
+                  }}
                 />
               </div>
             ) : (
