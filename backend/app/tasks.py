@@ -1,13 +1,13 @@
 """Celery task definitions for async image generation."""
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, UTC
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
 from celery_worker import celery_app
 from app.config import settings
 from app.models import Generation, User
-from app.services.image_generator import generate_image
+from app.services.image_generator import generate_image, close_http_client
 from app.services.storage import download_and_store_image
 
 # Sync engine for Celery worker (runs in sync context)
@@ -18,14 +18,11 @@ AsyncSessionLocal = async_sessionmaker(sync_engine, class_=AsyncSession, expire_
 def _run(coro):
     """Run an async coroutine in the Celery worker context."""
     try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            import concurrent.futures
-            with concurrent.futures.ThreadPoolExecutor() as pool:
-                return pool.submit(asyncio.run, coro).result()
-        return loop.run_until_complete(coro)
-    except RuntimeError:
         return asyncio.run(coro)
+    except RuntimeError:
+        # Fallback for nested loops (though unlikely in current setup)
+        loop = asyncio.get_event_loop()
+        return loop.run_until_complete(coro)
 
 
 @celery_app.task(bind=True, name="generate_image_task", max_retries=2)
@@ -68,7 +65,7 @@ def generate_image_task(self, generation_id: str, prompt: str, **kwargs):
                 gen.status = "completed"
                 gen.image_url = stored_url
                 gen.image_key = image_key
-                gen.completed_at = datetime.utcnow()
+                gen.completed_at = datetime.now(UTC)
                 await session.commit()
 
                 return {
@@ -79,19 +76,20 @@ def generate_image_task(self, generation_id: str, prompt: str, **kwargs):
 
             except Exception as e:
                 # Update with error
-                try:
-                    gen = await session.get(Generation, generation_id)
-                    if gen:
-                        gen.status = "failed"
-                        gen.error_message = str(e)[:500]
-                        await session.commit()
-                except Exception:
-                    pass
-
+                async with AsyncSessionLocal() as session:
+                    try:
+                        gen = await session.get(Generation, generation_id)
+                        if gen:
+                            gen.status = "failed"
+                            gen.error_message = str(e)[:500]
+                            await session.commit()
+                    except Exception:
+                        pass
+                
                 # Retry on transient errors
                 if self.request.retries < self.max_retries:
-                    raise self.retry(countdown=10)
-
+                    raise self.retry(exc=e, countdown=10)
+ 
                 return {"status": "failed", "error": str(e)}
 
     return _run(_execute())
@@ -103,7 +101,7 @@ def cleanup_failed_generations():
     async def _execute():
         async with AsyncSessionLocal() as session:
             from sqlalchemy import update
-            cutoff = datetime.utcnow().replace(hour=0, minute=0, second=0)
+            cutoff = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
             stmt = (
                 update(Generation)
                 .where(Generation.status.in_(["pending", "processing"]))

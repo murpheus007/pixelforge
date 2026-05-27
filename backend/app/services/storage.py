@@ -6,6 +6,7 @@ import httpx
 import boto3
 from botocore.config import Config
 from app.config import settings
+from app.services.image_generator import get_http_client
 
 
 def get_s3_client():
@@ -21,16 +22,24 @@ def get_s3_client():
 
 async def download_and_store_image(image_url: str, generation_id: str) -> tuple[str, str]:
     """
-    Download image from URL and store in MinIO.
+    Download image from URL (can be data: URI) and store in MinIO.
     Returns (public_url, object_key).
     """
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    if image_url.startswith("data:"):
+        import base64
+        header, encoded = image_url.split(",", 1)
+        image_data = base64.b64decode(encoded)
+        content_type = header.split(";")[0].split(":")[1]
+        ext = _get_extension("", content_type)
+    else:
+        client = get_http_client()
         response = await client.get(image_url)
         response.raise_for_status()
         image_data = response.content
+        content_type = response.headers.get("content-type", "image/png")
+        ext = _get_extension(image_url, content_type)
 
     # Generate unique key
-    ext = _get_extension(image_url, response.headers.get("content-type", ""))
     object_key = f"generations/{generation_id}{ext}"
 
     # Upload to MinIO
@@ -39,14 +48,11 @@ async def download_and_store_image(image_url: str, generation_id: str) -> tuple[
         Bucket=settings.minio_bucket,
         Key=object_key,
         Body=io.BytesIO(image_data),
-        ContentType=response.headers.get("content-type", "image/png"),
+        ContentType=content_type,
     )
 
-    # Build public URL
-    public_url = (
-        f"{'https' if settings.minio_secure else 'http'}://"
-        f"{settings.minio_endpoint}/{settings.minio_bucket}/{object_key}"
-    )
+    # Build public URL using browser-accessible host
+    public_url = f"{settings.minio_public_url.rstrip('/')}/{settings.minio_bucket}/{object_key}"
 
     return public_url, object_key
 

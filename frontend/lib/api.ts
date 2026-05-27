@@ -51,14 +51,20 @@ interface GalleryResponse {
 
 async function request<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  userId?: string
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options.headers as Record<string, string>),
+  };
+  if (userId) {
+    headers["x-user-id"] = userId;
+  }
+
   const res = await fetch(`${API_URL}${path}`, {
     ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
+    headers,
   });
 
   if (!res.ok) {
@@ -70,24 +76,32 @@ async function request<T>(
 }
 
 export const api = {
-  createGeneration(data: GenerateRequest): Promise<GenerateResponse> {
-    return request<GenerateResponse>("/api/generate", {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
+  createGeneration(data: GenerateRequest, userId?: string): Promise<GenerateResponse> {
+    return request<GenerateResponse>(
+      "/api/generate",
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      },
+      userId
+    );
   },
 
-  getGenerationStatus(id: string): Promise<GenerationStatus> {
-    return request<GenerationStatus>(`/api/generate/${id}`);
+  getGenerationStatus(id: string, userId?: string): Promise<GenerationStatus> {
+    return request<GenerationStatus>(`/api/generate/${id}`, {}, userId);
   },
 
-  getGallery(page: number = 1): Promise<GalleryResponse> {
-    return request<GalleryResponse>(`/api/gallery?page=${page}`);
+  getGallery(page: number = 1, userId?: string): Promise<GalleryResponse> {
+    return request<GalleryResponse>(`/api/gallery?page=${page}`, {}, userId);
   },
 
-  deleteGeneration(id: string): Promise<{ message: string }> {
-    return request<{ message: string }>(`/api/gallery/${id}`, {
-      method: "DELETE",
-    });
+  deleteGeneration(id: string, userId?: string): Promise<{ message: string }> {
+    return request<{ message: string }>(
+      `/api/gallery/${id}`,
+      {
+        method: "DELETE",
+      },
+      userId
+    );
   },
 };

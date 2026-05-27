@@ -1,58 +1,45 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { api } from "@/lib/api";
+import { useQueue } from "@/components/QueueContext";
+import { Sparkles, Sliders, Layers, Monitor, RotateCcw } from "lucide-react";
 
 interface GenerationFormProps {
   userId: string;
-  onCreated: (gen: unknown) => void;
+  onCreated: () => void;
 }
 
 const ASPECT_RATIOS = [
-  { label: "1:1", width: 1024, height: 1024 },
-  { label: "16:9", width: 1344, height: 768 },
-  { label: "9:16", width: 768, height: 1344 },
-  { label: "4:3", width: 1152, height: 896 },
+  { label: "1:1 Square", width: 1024, height: 1024, icon: "⏹️" },
+  { label: "16:9 Cinema", width: 1344, height: 768, icon: "🌅" },
+  { label: "9:16 Portrait", width: 768, height: 1344, icon: "📱" },
+  { label: "4:3 Classic", width: 1152, height: 896, icon: "📺" },
+];
+
+const MODELS = [
+  { id: "black-forest-labs/flux.2-klein-4b", name: "Flux.2 Klein (Fast, Default)", desc: "Optimized speed & sharp detail" },
+  { id: "black-forest-labs/flux-1-schnell", name: "Flux.1 Schnell (Ultra-Fast)", desc: "Rapid generation in high clarity" },
+  { id: "stabilityai/stable-diffusion-xl", name: "SDXL 1.0 (Artistic)", desc: "Stunning aesthetic styles and illustrations" },
+];
+
+const PROMPT_CHIPS = [
+  "A cyberpunk cat wearing neon sunglasses in Tokyo street",
+  "Ethereal fairytale castle floating on cloud, watercolor style",
+  "8k photograph of a futuristic sports car driving through neon canyon",
+  "Retro anime portrait of a scientist in a space laboratory, vintage style",
 ];
 
 export default function GenerationForm({ userId, onCreated }: GenerationFormProps) {
+  const { addJob } = useQueue();
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("");
+  const [selectedModel, setSelectedModel] = useState(MODELS[0].id);
   const [aspectRatio, setAspectRatio] = useState(ASPECT_RATIOS[0]);
+  const [steps, setSteps] = useState(28);
+  const [guidanceScale, setGuidanceScale] = useState(3.5);
   const [submitting, setSubmitting] = useState(false);
-  const [currentJob, setCurrentJob] = useState<string | null>(null);
-  const [result, setResult] = useState<{ image_url: string; status: string } | null>(null);
   const [error, setError] = useState("");
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // Poll for job completion
-  useEffect(() => {
-    if (!currentJob) return;
-
-    pollRef.current = setInterval(async () => {
-      try {
-        const status = await api.getGenerationStatus(currentJob);
-        if (status.status === "completed") {
-          setResult(status);
-          setCurrentJob(null);
-          setSubmitting(false);
-          onCreated(status);
-          if (pollRef.current) clearInterval(pollRef.current);
-        } else if (status.status === "failed") {
-          setError(status.error_message || "Generation failed");
-          setCurrentJob(null);
-          setSubmitting(false);
-          if (pollRef.current) clearInterval(pollRef.current);
-        }
-      } catch {
-        // Keep polling
-      }
-    }, 3000);
-
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [currentJob, onCreated]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,122 +47,219 @@ export default function GenerationForm({ userId, onCreated }: GenerationFormProp
 
     setSubmitting(true);
     setError("");
-    setResult(null);
 
     try {
       const res = await api.createGeneration({
         prompt: prompt.trim(),
         negative_prompt: negativePrompt.trim(),
+        model: selectedModel,
         width: aspectRatio.width,
         height: aspectRatio.height,
-      });
-      setCurrentJob(res.job_id);
+        steps: steps,
+        guidance_scale: guidanceScale,
+      }, userId);
+
+      // Register with the global persistent background queue
+      addJob(res.job_id, prompt.trim());
+      setPrompt("");
+      setNegativePrompt("");
+      onCreated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit");
+      setError(err instanceof Error ? err.message : "Failed to submit payload");
+    } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div>
+    <div className="text-slate-200">
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Prompt */}
+        {/* Model dropdown */}
         <div>
-          <label className="block text-sm font-medium text-gray-300 mb-2">
-            Prompt
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-300 mb-2">
+            <Layers className="w-4 h-4 text-brand-400" />
+            AI Image Generator Model
+          </label>
+          <div className="relative">
+            <select
+              value={selectedModel}
+              onChange={(e) => setSelectedModel(e.target.value)}
+              className="w-full glass-input appearance-none pr-10 text-sm font-medium cursor-pointer"
+            >
+              {MODELS.map((model) => (
+                <option key={model.id} value={model.id} className="bg-slate-900 text-slate-100 py-2">
+                  {model.name}
+                </option>
+              ))}
+            </select>
+            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-400">
+              ▼
+            </div>
+          </div>
+        </div>
+
+        {/* Prompt Input */}
+        <div>
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-300 mb-2">
+            <Sparkles className="w-4 h-4 text-brand-400" />
+            Prompt Description
           </label>
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="A cyberpunk cat wearing neon sunglasses in a rainy Tokyo street..."
             rows={3}
-            className="w-full bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent resize-none"
+            className="w-full glass-input resize-none text-sm placeholder-slate-600 focus:ring-brand-500/80"
             maxLength={2000}
           />
-          <p className="text-xs text-gray-500 mt-1">{prompt.length}/2000</p>
-        </div>
+          <div className="flex items-center justify-between mt-1 text-[10px] text-slate-500">
+            <span>{prompt.length}/2000 characters</span>
+            <button
+              type="button"
+              onClick={() => setPrompt("")}
+              className="hover:text-slate-300 transition-colors flex items-center gap-1"
+            >
+              <RotateCcw className="w-2.5 h-2.5" /> Clear
+            </button>
+          </div>
 
-        {/* Negative Prompt */}
-        <div>
-          <label className="block text-sm font-medium text-gray-300 mb-2">
-            Negative Prompt{" "}
-            <span className="text-gray-500 font-normal">(optional)</span>
-          </label>
-          <input
-            type="text"
-            value={negativePrompt}
-            onChange={(e) => setNegativePrompt(e.target.value)}
-            placeholder="blurry, low quality, distorted..."
-            className="w-full bg-gray-900 border border-gray-700 rounded-xl px-4 py-3 text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-          />
-        </div>
-
-        {/* Aspect Ratio */}
-        <div>
-          <label className="block text-sm font-medium text-gray-300 mb-2">
-            Aspect Ratio
-          </label>
-          <div className="flex gap-2">
-            {ASPECT_RATIOS.map((ar) => (
+          {/* Prompt chips suggestions */}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {PROMPT_CHIPS.map((chip, idx) => (
               <button
-                key={ar.label}
+                key={idx}
                 type="button"
-                onClick={() => setAspectRatio(ar)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  aspectRatio.label === ar.label
-                    ? "bg-brand-600 text-white"
-                    : "bg-gray-800 text-gray-400 hover:bg-gray-700"
-                }`}
+                onClick={() => setPrompt(chip)}
+                className="text-[10px] bg-slate-900/60 hover:bg-slate-900/90 text-slate-400 hover:text-slate-200 px-2 py-1 rounded-lg border border-slate-800/80 transition-all truncate max-w-[200px]"
               >
-                {ar.label}
+                {chip}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Submit */}
+        {/* Negative Prompt */}
+        <div>
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-300 mb-2">
+            <Monitor className="w-4 h-4 text-slate-500" />
+            Negative Prompt <span className="text-slate-500 font-normal text-xs">(optional)</span>
+          </label>
+          <input
+            type="text"
+            value={negativePrompt}
+            onChange={(e) => setNegativePrompt(e.target.value)}
+            placeholder="blurry, low quality, distorted, extra limbs..."
+            className="w-full glass-input text-sm placeholder-slate-600"
+          />
+        </div>
+
+        {/* Aspect Ratio Selector */}
+        <div>
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-300 mb-2">
+            <Sliders className="w-4 h-4 text-brand-400" />
+            Aspect Ratio Selection
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {ASPECT_RATIOS.map((ar) => (
+              <button
+                key={ar.label}
+                type="button"
+                onClick={() => setAspectRatio(ar)}
+                className={`p-3 rounded-xl text-left border transition-all flex items-center justify-between ${
+                  aspectRatio.label === ar.label
+                    ? "bg-brand-600/20 text-brand-300 border-brand-500/80 shadow-md shadow-brand-500/5"
+                    : "bg-slate-900/30 hover:bg-slate-900/60 text-slate-400 border-slate-800/60"
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="text-sm">{ar.icon}</span>
+                  <div className="flex flex-col">
+                    <span className="text-xs font-bold">{ar.label}</span>
+                    <span className="text-[10px] text-slate-500">{ar.width} × {ar.height}</span>
+                  </div>
+                </div>
+                <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${aspectRatio.label === ar.label ? "border-brand-400" : "border-slate-700"}`}>
+                  {aspectRatio.label === ar.label && (
+                    <div className="w-2 h-2 rounded-full bg-brand-400" />
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Advanced Slider controls block */}
+        <div className="bg-slate-900/20 rounded-2xl p-4 border border-slate-800/40 space-y-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+            ⚙️ Generation Tuning
+          </h4>
+          
+          {/* Steps */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <span className="text-slate-400 font-semibold">Inference Steps</span>
+              <span className="text-brand-400 font-bold bg-brand-500/10 px-2 py-0.5 rounded-md">{steps}</span>
+            </div>
+            <input
+              type="range"
+              min="1"
+              max="50"
+              value={steps}
+              onChange={(e) => setSteps(Number(e.target.value))}
+              className="w-full accent-brand-500 bg-slate-800 h-1 rounded-lg cursor-pointer"
+            />
+            <div className="flex justify-between text-[8px] text-slate-600 mt-1">
+              <span>1 step (Fastest)</span>
+              <span>50 steps (Refined)</span>
+            </div>
+          </div>
+
+          {/* Guidance Scale */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1">
+              <span className="text-slate-400 font-semibold">Guidance Scale</span>
+              <span className="text-brand-400 font-bold bg-brand-500/10 px-2 py-0.5 rounded-md">{guidanceScale}</span>
+            </div>
+            <input
+              type="range"
+              min="1.0"
+              max="20.0"
+              step="0.5"
+              value={guidanceScale}
+              onChange={(e) => setGuidanceScale(Number(e.target.value))}
+              className="w-full accent-brand-500 bg-slate-800 h-1 rounded-lg cursor-pointer"
+            />
+            <div className="flex justify-between text-[8px] text-slate-600 mt-1">
+              <span>1.0 (Loose)</span>
+              <span>20.0 (Strict)</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Submit payload button */}
         <button
           type="submit"
           disabled={!prompt.trim() || submitting}
-          className="w-full bg-brand-600 hover:bg-brand-700 disabled:bg-gray-700 disabled:cursor-not-allowed text-white py-3 rounded-xl font-semibold transition-all"
+          className="w-full bg-brand-600 hover:bg-brand-500 shadow-xl hover:shadow-brand-500/20 disabled:bg-slate-800 disabled:cursor-not-allowed disabled:shadow-none text-white py-3.5 rounded-xl font-bold transition-all hover:scale-[1.01] flex items-center justify-center gap-2 border border-brand-500/30"
         >
           {submitting ? (
             <span className="flex items-center justify-center gap-2">
               <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
-              {currentJob ? "Generating..." : "Submitting..."}
+              Submitting Task...
             </span>
           ) : (
-            "Generate Image"
+            <>
+              <Sparkles className="w-4 h-4 text-slate-100" />
+              Generate Image Masterpiece
+            </>
           )}
         </button>
       </form>
 
       {/* Error */}
       {error && (
-        <div className="mt-4 bg-red-900/30 border border-red-800 rounded-xl px-4 py-3 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
-
-      {/* Result */}
-      {result?.image_url && (
-        <div className="mt-8">
-          <h3 className="text-lg font-semibold mb-4">Your Image</h3>
-          <div className="rounded-xl overflow-hidden border border-gray-800">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={result.image_url}
-              alt={prompt}
-              className="w-full h-auto"
-            />
-          </div>
-          <a
-            href={result.image_url}
-            download
-            className="mt-4 inline-block bg-gray-800 hover:bg-gray-700 text-white px-6 py-2 rounded-lg text-sm font-medium transition-colors"
-          >
-            Download Image
-          </a>
+        <div className="mt-4 bg-red-950/40 border border-red-800/40 rounded-2xl px-4 py-3 text-red-400 text-xs font-semibold">
+          ⚠️ {error}
         </div>
       )}
     </div>
